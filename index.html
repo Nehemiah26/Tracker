@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mini Inventory Tracker</title>
+  <style>
+    :root { --navy:#172554; --blue:#2563eb; --bg:#f4f7fb; --line:#e2e8f0; --muted:#64748b; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:Arial, sans-serif; background:var(--bg); color:#172033; }
+    header { background:var(--navy); color:white; padding:22px 5%; }
+    header h1 { margin:0 0 6px; font-size:25px; }
+    header p { margin:0; color:#dbeafe; font-size:14px; }
+    main { width:min(1100px,92%); margin:25px auto; }
+    .stats { display:grid; grid-template-columns:repeat(4,1fr); gap:13px; margin-bottom:20px; }
+    .stat, .panel { background:white; border:1px solid var(--line); border-radius:12px; padding:17px; }
+    .stat span { display:block; color:var(--muted); font-size:13px; }
+    .stat strong { display:block; font-size:27px; margin-top:7px; }
+    .layout { display:grid; grid-template-columns:330px 1fr; gap:18px; align-items:start; }
+    h2 { margin:0 0 16px; font-size:18px; }
+    label { display:block; font-size:13px; font-weight:bold; margin:12px 0 6px; }
+    input, select { width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:7px; font-size:14px; background:white; }
+    button { border:0; border-radius:7px; padding:10px 13px; cursor:pointer; font-weight:bold; font-size:13px; }
+    button.primary { background:var(--blue); color:white; width:100%; margin-top:15px; }
+    button.secondary { background:#e2e8f0; color:#1e293b; }
+    button.danger { background:#fee2e2; color:#991b1b; }
+    button.small { padding:7px 9px; margin:2px; }
+    .toolbar { display:flex; gap:9px; margin-bottom:13px; }
+    .toolbar input { flex:1; }
+    .toolbar select { width:155px; }
+    .table-wrap { overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th, td { text-align:left; padding:12px 9px; border-bottom:1px solid var(--line); white-space:nowrap; }
+    th { color:var(--muted); font-size:12px; }
+    .pill { display:inline-block; padding:5px 8px; border-radius:20px; font-size:11px; font-weight:bold; }
+    .in { background:#dcfce7; color:#166534; } .low { background:#fef3c7; color:#92400e; } .out { background:#fee2e2; color:#991b1b; }
+    .message { min-height:18px; margin-top:10px; font-size:13px; color:#b91c1c; }
+    .empty { color:var(--muted); text-align:center; padding:25px; }
+    .report-actions { display:flex; gap:8px; margin-top:15px; flex-wrap:wrap; }
+    footer { text-align:center; color:var(--muted); font-size:12px; padding:20px; }
+    @media(max-width:800px) { .layout { grid-template-columns:1fr; } .stats { grid-template-columns:repeat(2,1fr); } }
+    @media(max-width:480px) { .toolbar { flex-direction:column; } .toolbar select { width:100%; } }
+  </style>
+</head>
+<body>
+<header>
+  <h1>Mini Inventory Tracker</h1>
+  <p>Simple inventory management — add, view, update and remove items.</p>
+</header>
+<main>
+  <section class="stats">
+    <div class="stat"><span>Total items</span><strong id="totalItems">0</strong></div>
+    <div class="stat"><span>Total units</span><strong id="totalUnits">0</strong></div>
+    <div class="stat"><span>Low stock</span><strong id="lowItems">0</strong></div>
+    <div class="stat"><span>Out of stock</span><strong id="outItems">0</strong></div>
+  </section>
+  <section class="layout">
+    <div class="panel">
+      <h2 id="formHeading">Add inventory item</h2>
+      <form id="itemForm">
+        <label for="itemName">Item name *</label>
+        <input id="itemName" maxlength="80" required placeholder="e.g. Printer paper">
+        <label for="category">Category *</label>
+        <input id="category" maxlength="60" required placeholder="e.g. Office supplies">
+        <label for="quantity">Quantity</label>
+        <input id="quantity" type="number" min="0" step="1" value="0" required>
+        <label for="status">Stock status</label>
+        <select id="status">
+          <option>In Stock</option><option>Low Stock</option><option>Out of Stock</option>
+        </select>
+        <button class="primary" id="saveButton" type="submit">Add item</button>
+        <button class="secondary" id="cancelEdit" type="button" style="display:none;width:100%;margin-top:8px">Cancel edit</button>
+        <div class="message" id="formMessage" role="alert"></div>
+      </form>
+    </div>
+    <div class="panel">
+      <h2>Inventory items</h2>
+      <div class="toolbar">
+        <input id="searchInput" placeholder="Search item name..." aria-label="Search item name">
+        <select id="filterStatus" aria-label="Filter by status">
+          <option value="All">All statuses</option>
+          <option>In Stock</option><option>Low Stock</option><option>Out of Stock</option>
+        </select>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Item</th><th>Category</th><th>Qty</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody id="inventoryBody"></tbody>
+        </table>
+        <div id="emptyMessage" class="empty" style="display:none">No inventory items found.</div>
+      </div>
+      <div class="report-actions">
+        <button class="secondary" id="exportCsv" type="button">Export Excel-compatible CSV</button>
+        <button class="secondary" id="printReport" type="button">Print / Save PDF</button>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>Mini Inventory Tracker | Data is saved in this browser on this device.</footer>
+<script>
+  const STORAGE_KEY = "miniInventoryTrackerItems";
+  let items = loadItems();
+  let editingId = null;
+
+  const form = document.getElementById("itemForm");
+  const nameInput = document.getElementById("itemName");
+  const categoryInput = document.getElementById("category");
+  const quantityInput = document.getElementById("quantity");
+  const statusInput = document.getElementById("status");
+  const message = document.getElementById("formMessage");
+
+  function loadItems() {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      return saved ? JSON.parse(saved) : [];
+    } catch (error) {
+      console.error("Could not read saved inventory:", error);
+      return [];
+    }
+  }
+
+  function saveItems() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    } catch (error) {
+      alert("The browser could not save the inventory. Check available storage.");
+    }
+  }
+
+  // Status is calculated from quantity to keep the stock information consistent.
+  function statusFromQuantity(quantity) {
+    if (quantity === 0) return "Out of Stock";
+    if (quantity <= 5) return "Low Stock";
+    return "In Stock";
+  }
+
+  function renderItems() {
+    const body = document.getElementById("inventoryBody");
+    const search = document.getElementById("searchInput").value.trim().toLowerCase();
+    const filter = document.getElementById("filterStatus").value;
+    body.innerHTML = "";
+
+    const visibleItems = items.filter(item =>
+      item.name.toLowerCase().includes(search) &&
+      (filter === "All" || item.status === filter)
+    );
+
+    visibleItems.forEach(item => {
+      const tr = document.createElement("tr");
+      const nameCell = document.createElement("td"); nameCell.textContent = item.name;
+      const categoryCell = document.createElement("td"); categoryCell.textContent = item.category;
+      const qtyCell = document.createElement("td"); qtyCell.textContent = item.quantity;
+      const statusCell = document.createElement("td");
+      const pill = document.createElement("span");
+      pill.className = "pill " + (item.status === "In Stock" ? "in" : item.status === "Low Stock" ? "low" : "out");
+      pill.textContent = item.status; statusCell.appendChild(pill);
+      const actionCell = document.createElement("td");
+
+      const edit = makeButton("Edit", "secondary", () => startEdit(item.id));
+      const minus = makeButton("−", "secondary", () => changeQuantity(item.id, -1));
+      minus.title = "Reduce quantity by one";
+      const plus = makeButton("+", "secondary", () => changeQuantity(item.id, 1));
+      plus.title = "Increase quantity by one";
+      const release = makeButton("Release 1", "secondary", () => releaseItem(item.id));
+      const remove = makeButton("Delete", "danger", () => deleteItem(item.id));
+      [edit, minus, plus, release, remove].forEach(button => { button.classList.add("small"); actionCell.appendChild(button); });
+      [nameCell, categoryCell, qtyCell, statusCell, actionCell].forEach(cell => tr.appendChild(cell));
+      body.appendChild(tr);
+    });
+
+    document.getElementById("emptyMessage").style.display = visibleItems.length ? "none" : "block";
+    document.getElementById("totalItems").textContent = items.length;
+    document.getElementById("totalUnits").textContent = items.reduce((sum, item) => sum + item.quantity, 0);
+    document.getElementById("lowItems").textContent = items.filter(item => item.status === "Low Stock").length;
+    document.getElementById("outItems").textContent = items.filter(item => item.status === "Out of Stock").length;
+  }
+
+  function makeButton(label, style, handler) {
+    const button = document.createElement("button");
+    button.type = "button"; button.textContent = label; button.className = style;
+    button.addEventListener("click", handler);
+    return button;
+  }
+
+  function resetForm() {
+    form.reset(); quantityInput.value = 0; editingId = null;
+    document.getElementById("formHeading").textContent = "Add inventory item";
+    document.getElementById("saveButton").textContent = "Add item";
+    document.getElementById("cancelEdit").style.display = "none";
+    message.textContent = "";
+  }
+
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const name = nameInput.value.trim();
+    const category = categoryInput.value.trim();
+    const quantity = Number(quantityInput.value);
+
+    if (!name || !category) { message.textContent = "Item name and category are required."; return; }
+    if (!Number.isInteger(quantity) || quantity < 0) { message.textContent = "Quantity must be a whole number of zero or more."; return; }
+
+    const itemData = { name, category, quantity, status: statusFromQuantity(quantity) };
+    if (editingId !== null) {
+      const index = items.findIndex(item => item.id === editingId);
+      if (index !== -1) items[index] = { ...items[index], ...itemData };
+    } else {
+      items.push({ id: Date.now().toString(), ...itemData });
+    }
+    saveItems(); resetForm(); renderItems();
+  });
+
+  function startEdit(id) {
+    const item = items.find(entry => entry.id === id);
+    if (!item) return;
+    editingId = id; nameInput.value = item.name; categoryInput.value = item.category;
+    quantityInput.value = item.quantity; statusInput.value = item.status;
+    document.getElementById("formHeading").textContent = "Edit inventory item";
+    document.getElementById("saveButton").textContent = "Save changes";
+    document.getElementById("cancelEdit").style.display = "block";
+    message.textContent = "";
+    nameInput.focus();
+  }
+
+  function changeQuantity(id, amount) {
+    const item = items.find(entry => entry.id === id);
+    if (!item) return;
+    item.quantity = Math.max(0, item.quantity + amount);
+    item.status = statusFromQuantity(item.quantity);
+    saveItems(); renderItems();
+  }
+
+  function releaseItem(id) {
+    const item = items.find(entry => entry.id === id);
+    if (!item) return;
+    if (item.quantity < 1) { alert("This item is out of stock and cannot be released."); return; }
+    item.quantity -= 1;
+    item.status = statusFromQuantity(item.quantity);
+    saveItems(); renderItems();
+  }
+
+  function deleteItem(id) {
+    const item = items.find(entry => entry.id === id);
+    if (!item || !confirm(`Delete "${item.name}" from inventory?`)) return;
+    items = items.filter(entry => entry.id !== id);
+    if (editingId === id) resetForm();
+    saveItems(); renderItems();
+  }
+
+  document.getElementById("cancelEdit").addEventListener("click", resetForm);
+  document.getElementById("searchInput").addEventListener("input", renderItems);
+  document.getElementById("filterStatus").addEventListener("change", renderItems);
+
+  // CSV opens in Excel; this avoids requiring a third-party spreadsheet library.
+  document.getElementById("exportCsv").addEventListener("click", () => {
+    const rows = [["Item Name", "Category", "Quantity", "Status"], ...items.map(i => [i.name, i.category, i.quantity, i.status])];
+    const csv = rows.map(row => row.map(value => `"${String(value).replaceAll('"', '""')}"`).join(",")).join("\r\n");
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob); link.download = "inventory-report.csv";
+    link.click(); URL.revokeObjectURL(link.href);
+  });
+
+  document.getElementById("printReport").addEventListener("click", () => window.print());
+  renderItems();
+</script>
+</body>
+</html>
